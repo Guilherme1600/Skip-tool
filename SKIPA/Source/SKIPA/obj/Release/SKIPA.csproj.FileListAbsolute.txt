@@ -1,0 +1,9 @@
+C:\Users\Guilherme Antonio\Desktop\SKIPA\Source\SKIPA\obj\Release\SKIPA.csproj.AssemblyReference.cache
+C:\Users\Guilherme Antonio\Desktop\SKIPA\Source\SKIPA\obj\Release\SKIPA.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\Guilherme Antonio\Desktop\SKIPA\Source\SKIPA\obj\Release\SKIPA.AssemblyInfoInputs.cache
+C:\Users\Guilherme Antonio\Desktop\SKIPA\Source\SKIPA\obj\Release\SKIPA.AssemblyInfo.cs
+C:\Users\Guilherme Antonio\Desktop\SKIPA\Source\SKIPA\obj\Release\SKIPA.csproj.CoreCompileInputs.cache
+C:\Users\Guilherme Antonio\Desktop\SKIPA\Assemblies\SKIPA.dll
+C:\Users\Guilherme Antonio\Desktop\SKIPA\Assemblies\SKIPA.pdb
+C:\Users\Guilherme Antonio\Desktop\SKIPA\Source\SKIPA\obj\Release\SKIPA.dll
+C:\Users\Guilherme Antonio\Desktop\SKIPA\Source\SKIPA\obj\Release\SKIPA.pdb

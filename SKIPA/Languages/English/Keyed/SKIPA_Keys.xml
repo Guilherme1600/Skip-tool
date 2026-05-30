@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+
+  <!-- Settings -->
+  <SKIPA_ImmigrantCount>Immigrant Settings</SKIPA_ImmigrantCount>
+  <SKIPA_ImmigrantCountLabel>Number of immigrants per click:</SKIPA_ImmigrantCountLabel>
+  <SKIPA_XenotypeModeLabel>Xenotype Mode</SKIPA_XenotypeModeLabel>
+  <SKIPA_XenoColony>Match colony xenotype (most common)</SKIPA_XenoColony>
+  <SKIPA_XenoRandom>Random xenotype</SKIPA_XenoRandom>
+  <SKIPA_XenoCustom>Custom xenotype selection</SKIPA_XenoCustom>
+  <SKIPA_CustomXenoTitle>Select which xenotypes can spawn:</SKIPA_CustomXenoTitle>
+  <SKIPA_SettingsNote>Note: counts above 500 will show a confirmation dialog.</SKIPA_SettingsNote>
+
+  <!-- Button tooltips -->
+  <SKIPA_Skip1DayTip>Simulate 1 day. All events, aging and seasons run normally.</SKIPA_Skip1DayTip>
+  <SKIPA_SkipWeekTip>Simulate 1 week (5 days).</SKIPA_SkipWeekTip>
+  <SKIPA_SkipMonthTip>Simulate 1 month (15 days).</SKIPA_SkipMonthTip>
+  <SKIPA_Skip1YearTip>Simulate 1 year (60 days).</SKIPA_Skip1YearTip>
+  <SKIPA_Skip10YearTip>Simulate 10 years (600 days).</SKIPA_Skip10YearTip>
+  <SKIPA_ImmigrantTip>Summon immigrants! Configure count and xenotype in SKIPA mod settings.</SKIPA_ImmigrantTip>
+
+  <!-- Age toggle tooltips -->
+  <SKIPA_AgeOnlyActive>AGE ONLY mode is ON — skip buttons will only advance colonist age, nothing else. Click to switch back to full simulation.</SKIPA_AgeOnlyActive>
+  <SKIPA_AgeOnlyInactive>Full simulation mode. Click to switch to AGE ONLY (only advances colonist biological age, no events or world simulation).</SKIPA_AgeOnlyInactive>
+
+  <!-- Skip feedback -->
+  <SKIPA_SkipDone>Time skip complete: {0}.</SKIPA_SkipDone>
+  <SKIPA_AgeSkipDone>Age skip complete: {0} of aging applied to all colonists.</SKIPA_AgeSkipDone>
+
+  <!-- Time labels -->
+  <SKIPA_Day>day</SKIPA_Day>
+  <SKIPA_Week>week</SKIPA_Week>
+  <SKIPA_Month>month</SKIPA_Month>
+  <SKIPA_Year>year</SKIPA_Year>
+  <SKIPA_Years>years</SKIPA_Years>
+
+  <!-- Immigrant letter -->
+  <SKIPA_ImmigrantLetterLabel>Immigrants! ({0})</SKIPA_ImmigrantLetterLabel>
+  <SKIPA_ImmigrantLetterText>{0} immigrant(s) have chosen to join your colony. They have arrived at the border and are making their way to you.</SKIPA_ImmigrantLetterText>
+  <SKIPA_ImmigrantsArrived>{0} immigrant(s) have arrived at your colony!</SKIPA_ImmigrantsArrived>
+
+  <!-- Warnings -->
+  <SKIPA_LargeImmigrantWarning>You are about to spawn {0} pawns at once. This may cause lag. Continue?</SKIPA_LargeImmigrantWarning>
+  <SKIPA_Confirm>Confirm</SKIPA_Confirm>
+  <SKIPA_Cancel>Cancel</SKIPA_Cancel>
+
+</LanguageData>

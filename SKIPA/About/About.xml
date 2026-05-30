@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModMetaData>
+  <name>SKIPA - Skip Tool</name>
+  <author>YourName</author>
+  <packageId>YourName.SKIPA</packageId>
+  <supportedVersions>
+    <li>1.6</li>
+  </supportedVersions>
+  <description>SKIPA adds a dedicated tab to the main bottom bar with powerful time-skip buttons and an immigrant event system.
+
+Features:
+- Skip 1 Day, 1 Week (5 days), 1 Month (15 days), 1 Year (60 days), 10 Years (600 days)
+- Immigrant button: summon any number of colonists instantly
+- Fully configurable: immigrant count, xenotype (colony/random/custom)
+- Settings accessible from the Mod Settings menu</description>
+</ModMetaData>
