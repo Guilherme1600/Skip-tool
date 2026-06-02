@@ -11,6 +11,11 @@
   <SKIPA_CustomXenoTitle>Select which xenotypes can spawn:</SKIPA_CustomXenoTitle>
   <SKIPA_SettingsNote>Note: counts above 500 will show a confirmation dialog.</SKIPA_SettingsNote>
 
+  <!-- Fast Time settings -->
+  <SKIPA_FastTimeHeader>Fast Time Settings</SKIPA_FastTimeHeader>
+  <SKIPA_FastTimeMultiplierLabel>Day speed multiplier: {0}</SKIPA_FastTimeMultiplierLabel>
+  <SKIPA_FastTimeNote>Changes take effect immediately. Higher values = hours pass faster. Does not affect simulation quality.</SKIPA_FastTimeNote>
+
   <!-- Button tooltips -->
   <SKIPA_Skip1DayTip>Simulate 1 day. All events, aging and seasons run normally.</SKIPA_Skip1DayTip>
   <SKIPA_SkipWeekTip>Simulate 1 week (5 days).</SKIPA_SkipWeekTip>
@@ -19,9 +24,15 @@
   <SKIPA_Skip10YearTip>Simulate 10 years (600 days).</SKIPA_Skip10YearTip>
   <SKIPA_ImmigrantTip>Summon immigrants! Configure count and xenotype in SKIPA mod settings.</SKIPA_ImmigrantTip>
 
-  <!-- Age toggle tooltips -->
-  <SKIPA_AgeOnlyActive>AGE ONLY mode is ON — skip buttons will only advance colonist age, nothing else. Click to switch back to full simulation.</SKIPA_AgeOnlyActive>
-  <SKIPA_AgeOnlyInactive>Full simulation mode. Click to switch to AGE ONLY (only advances colonist biological age, no events or world simulation).</SKIPA_AgeOnlyInactive>
+  <!-- Age toggle -->
+  <SKIPA_AgeOnlyActive>AGE ONLY mode is ON — skips only advance colonist age and the calendar, no events. Click to switch back to full simulation.</SKIPA_AgeOnlyActive>
+  <SKIPA_AgeOnlyInactive>Full simulation mode active. Click to switch to AGE ONLY mode.</SKIPA_AgeOnlyInactive>
+
+  <!-- Fast Time toggle -->
+  <SKIPA_FastTimeActive>Fast Time is ON at {0}x speed. Hours pass faster. Click to disable.</SKIPA_FastTimeActive>
+  <SKIPA_FastTimeInactive>Fast Time is OFF. Click to enable {0}x day speed. Configure speed in mod settings.</SKIPA_FastTimeInactive>
+  <SKIPA_FastTimeOn>Fast Time enabled at {0}x speed!</SKIPA_FastTimeOn>
+  <SKIPA_FastTimeOff>Fast Time disabled. Day speed back to normal.</SKIPA_FastTimeOff>
 
   <!-- Skip feedback -->
   <SKIPA_SkipDone>Time skip complete: {0}.</SKIPA_SkipDone>

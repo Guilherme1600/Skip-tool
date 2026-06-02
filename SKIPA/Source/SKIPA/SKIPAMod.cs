@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
+using HarmonyLib;
 using RimWorld;
 using Verse;
 using UnityEngine;
@@ -12,15 +15,19 @@ namespace SKIPA
     // ─────────────────────────────────────────────
     public class SKIPASettings : ModSettings
     {
-        public int immigrantCount = 5;
-        public string xenotypeMode = "colony";
+        public int    immigrantCount        = 5;
+        public string xenotypeMode          = "colony";
         public List<string> customXenotypes = new List<string>();
+        public float  fastTimeMultiplier    = 2f;
+        public bool   fastTimeEnabled       = false;
 
         public override void ExposeData()
         {
-            Scribe_Values.Look(ref immigrantCount, "immigrantCount", 5);
-            Scribe_Values.Look(ref xenotypeMode, "xenotypeMode", "colony");
-            Scribe_Collections.Look(ref customXenotypes, "customXenotypes", LookMode.Value);
+            Scribe_Values.Look(ref immigrantCount,       "immigrantCount",     5);
+            Scribe_Values.Look(ref xenotypeMode,         "xenotypeMode",       "colony");
+            Scribe_Values.Look(ref fastTimeMultiplier,   "fastTimeMultiplier", 2f);
+            Scribe_Values.Look(ref fastTimeEnabled,      "fastTimeEnabled",    false);
+            Scribe_Collections.Look(ref customXenotypes, "customXenotypes",    LookMode.Value);
             if (customXenotypes == null) customXenotypes = new List<string>();
             base.ExposeData();
         }
@@ -38,6 +45,8 @@ namespace SKIPA
         public SKIPAMod(ModContentPack content) : base(content)
         {
             Settings = GetSettings<SKIPASettings>();
+            // Patch manually so missing methods don't crash the mod
+            SKIPAHarmonyPatches.ApplyAll();
         }
 
         public override string SettingsCategory() => "SKIPA";
@@ -49,58 +58,50 @@ namespace SKIPA
 
             listing.Label("SKIPA_ImmigrantCount".Translate());
             listing.Gap(4f);
-
             if (immigrantCountBuffer == null)
                 immigrantCountBuffer = Settings.immigrantCount.ToString();
-
-            immigrantCountBuffer = listing.TextEntryLabeled(
-                "SKIPA_ImmigrantCountLabel".Translate() + "  ",
-                immigrantCountBuffer);
-
+            immigrantCountBuffer = listing.TextEntryLabeled("SKIPA_ImmigrantCountLabel".Translate() + "  ", immigrantCountBuffer);
             if (int.TryParse(immigrantCountBuffer, out int parsed) && parsed > 0)
                 Settings.immigrantCount = parsed;
 
             listing.Gap(12f);
             listing.Label("SKIPA_XenotypeModeLabel".Translate());
             listing.Gap(4f);
-
-            if (listing.RadioButton("SKIPA_XenoColony".Translate(), Settings.xenotypeMode == "colony"))
-                Settings.xenotypeMode = "colony";
-            if (listing.RadioButton("SKIPA_XenoRandom".Translate(), Settings.xenotypeMode == "random"))
-                Settings.xenotypeMode = "random";
-            if (listing.RadioButton("SKIPA_XenoCustom".Translate(), Settings.xenotypeMode == "custom"))
-                Settings.xenotypeMode = "custom";
+            if (listing.RadioButton("SKIPA_XenoColony".Translate(), Settings.xenotypeMode == "colony")) Settings.xenotypeMode = "colony";
+            if (listing.RadioButton("SKIPA_XenoRandom".Translate(), Settings.xenotypeMode == "random")) Settings.xenotypeMode = "random";
+            if (listing.RadioButton("SKIPA_XenoCustom".Translate(), Settings.xenotypeMode == "custom")) Settings.xenotypeMode = "custom";
 
             if (Settings.xenotypeMode == "custom")
             {
                 listing.Gap(8f);
                 listing.Label("SKIPA_CustomXenoTitle".Translate());
-
-                var allXenotypes = DefDatabase<XenotypeDef>.AllDefsListForReading;
+                var allXenotypes   = DefDatabase<XenotypeDef>.AllDefsListForReading;
                 float scrollHeight = allXenotypes.Count * 28f;
-                Rect scrollViewRect = listing.GetRect(Mathf.Min(scrollHeight + 8f, 200f));
-                Rect contentRect = new Rect(0f, 0f, scrollViewRect.width - 20f, scrollHeight);
-                Widgets.BeginScrollView(scrollViewRect, ref xenoScrollPos, contentRect);
-
+                Rect scrollRect    = listing.GetRect(Mathf.Min(scrollHeight + 8f, 200f));
+                Rect contentRect   = new Rect(0f, 0f, scrollRect.width - 20f, scrollHeight);
+                Widgets.BeginScrollView(scrollRect, ref xenoScrollPos, contentRect);
                 float y = 0f;
                 foreach (var xeno in allXenotypes)
                 {
-                    bool selected = Settings.customXenotypes.Contains(xeno.defName);
-                    bool newVal = selected;
-                    Widgets.CheckboxLabeled(
-                        new Rect(0f, y, contentRect.width, 24f),
-                        xeno.label.CapitalizeFirst(),
-                        ref newVal);
-                    if (newVal != selected)
-                    {
-                        if (newVal) Settings.customXenotypes.Add(xeno.defName);
-                        else Settings.customXenotypes.Remove(xeno.defName);
-                    }
+                    bool sel = Settings.customXenotypes.Contains(xeno.defName);
+                    bool nv  = sel;
+                    Widgets.CheckboxLabeled(new Rect(0f, y, contentRect.width, 24f), xeno.label.CapitalizeFirst(), ref nv);
+                    if (nv != sel) { if (nv) Settings.customXenotypes.Add(xeno.defName); else Settings.customXenotypes.Remove(xeno.defName); }
                     y += 28f;
                 }
                 Widgets.EndScrollView();
             }
 
+            listing.Gap(16f);
+            listing.GapLine();
+            listing.Gap(8f);
+            listing.Label("SKIPA_FastTimeHeader".Translate());
+            listing.Gap(6f);
+            listing.Label("SKIPA_FastTimeMultiplierLabel".Translate(Settings.fastTimeMultiplier.ToString("0.0") + "x"));
+            Settings.fastTimeMultiplier = listing.Slider(Settings.fastTimeMultiplier, 1f, 50f);
+            Settings.fastTimeMultiplier = (float)Math.Round(Settings.fastTimeMultiplier, 1);
+            listing.Gap(4f);
+            listing.Label("SKIPA_FastTimeNote".Translate());
             listing.Gap(12f);
             listing.Label("SKIPA_SettingsNote".Translate());
             listing.End();
@@ -109,49 +110,234 @@ namespace SKIPA
     }
 
     // ─────────────────────────────────────────────
+    //  ALL HARMONY PATCHES — applied manually so
+    //  a missing method never crashes the mod
+    // ─────────────────────────────────────────────
+    public static class SKIPAHarmonyPatches
+    {
+        static Harmony harmony;
+
+        public static void ApplyAll()
+        {
+            harmony = new Harmony("skipa.mod");
+
+            // GenDate transpiler (via separate static constructor — safe)
+            // Done in SKIPAFastTimePatcher below
+
+            // Needs
+            TryPostfix(typeof(Need_Food),   "get_FoodFallPerTickAssumingCategory", nameof(Postfix_Float_Divide));
+            TryPostfix(typeof(Need_Rest),   "get_RestFallPerTick",                 nameof(Postfix_Float_Divide));
+            TryPostfix(typeof(Need),        "get_FallPerInterval",                 nameof(Postfix_Float_Divide));
+
+            // Health
+            TryPostfix(typeof(HediffComp_SeverityPerDay),  "get_SeverityChangePerDay", nameof(Postfix_Float_Divide));
+            TryPostfix(typeof(HediffComp_Immunizable),     "get_SeverityChangePerDay", nameof(Postfix_Float_Divide));
+
+            // Plants
+            TryPostfix(typeof(Plant), "get_GrowthRate", nameof(Postfix_Float_Multiply));
+
+            // Work speed — patch the Pawn_SkillRecord.Learn delta and StatWorker
+            TryPostfix(typeof(StatWorker), "GetValueUnfinalized", nameof(Postfix_WorkStat));
+        }
+
+        static void TryPostfix(Type type, string methodName, string patchName)
+        {
+            try
+            {
+                var original = AccessTools.Method(type, methodName);
+                if (original == null) { Log.Warning($"[SKIPA] Could not find {type.Name}.{methodName} — skipping."); return; }
+                var mi2 = typeof(SKIPAHarmonyPatches).GetMethod(
+                    patchName, BindingFlags.Static | BindingFlags.NonPublic);
+                var postfix = new HarmonyMethod(mi2);
+                harmony.Patch(original, postfix: postfix);
+            }
+            catch (Exception e)
+            {
+                Log.Warning($"[SKIPA] Could not patch {type.Name}.{methodName}: {e.Message}");
+            }
+        }
+
+        // ── Postfix helpers ───────────────────────
+        static void Postfix_Float_Divide(ref float __result)
+        {
+            if (SKIPAMod.Settings.fastTimeEnabled)
+                __result /= SKIPAMod.Settings.fastTimeMultiplier;
+        }
+
+        static void Postfix_Float_Multiply(ref float __result)
+        {
+            if (SKIPAMod.Settings.fastTimeEnabled)
+                __result *= SKIPAMod.Settings.fastTimeMultiplier;
+        }
+
+        static readonly FieldInfo statField = typeof(StatWorker)
+            .GetField("stat", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+
+        static readonly HashSet<string> workStats = new HashSet<string>
+        {
+            "WorkSpeedGlobal", "GeneralLaborSpeed", "ConstructionSpeed",
+            "MiningSpeed", "PlantWorkSpeed", "SmoothingSpeed", "CookSpeed",
+            "ResearchSpeed", "AnimalGatherSpeed", "SmithingSpeed",
+            "TailorsWorkSpeedFactor", "ButcheryFleshSpeed", "ButcheryMechanoidSpeed"
+        };
+
+        static void Postfix_WorkStat(StatRequest req, ref float __result, StatWorker __instance)
+        {
+            if (!SKIPAMod.Settings.fastTimeEnabled) return;
+            var statDef = statField?.GetValue(__instance) as StatDef;
+            if (statDef != null && workStats.Contains(statDef.defName))
+                __result *= SKIPAMod.Settings.fastTimeMultiplier;
+        }
+    }
+
+    // ─────────────────────────────────────────────
+    //  FAST TIME CONSTANTS
+    // ─────────────────────────────────────────────
+    public static class FastTimeConstants
+    {
+        public static float M() => SKIPAMod.Settings.fastTimeEnabled ? SKIPAMod.Settings.fastTimeMultiplier : 1f;
+
+        public static int   TicksPerDayInt()      => Mathf.Max(1, Mathf.RoundToInt(60000f   / M()));
+        public static long  TicksPerDayLong()     => (long)TicksPerDayInt();
+        public static float TicksPerDayFloat()    => (float)TicksPerDayInt();
+        public static int   TicksPerHourInt()     => Mathf.Max(1, Mathf.RoundToInt(2500f    / M()));
+        public static long  TicksPerHourLong()    => (long)TicksPerHourInt();
+        public static float TicksPerHourFloat()   => (float)TicksPerHourInt();
+        public static int   TicksPerTwelfthInt()  => Mathf.Max(1, Mathf.RoundToInt(300000f  / M()));
+        public static long  TicksPerTwelfthLong() => (long)TicksPerTwelfthInt();
+        public static float TicksPerTwelfthFloat()=> (float)TicksPerTwelfthInt();
+        public static int   TicksPerQuadrumInt()  => Mathf.Max(1, Mathf.RoundToInt(900000f  / M()));
+        public static long  TicksPerQuadrumLong() => (long)TicksPerQuadrumInt();
+        public static float TicksPerQuadrumFloat()=> (float)TicksPerQuadrumInt();
+        public static int   TicksPerYearInt()     => Mathf.Max(1, Mathf.RoundToInt(3600000f / M()));
+        public static long  TicksPerYearLong()    => (long)TicksPerYearInt();
+        public static float TicksPerYearFloat()   => (float)TicksPerYearInt();
+        public static long  TicksPerDecadeLong()  => (long)TicksPerYearInt() * 10L;
+    }
+
+    // ─────────────────────────────────────────────
+    //  GENDATE TRANSPILER
+    // ─────────────────────────────────────────────
+    [StaticConstructorOnStartup]
+    public static class SKIPAFastTimePatcher
+    {
+        static readonly string[] skipMethods = {
+            "DaysPassedFloat", "DaysPassedSinceSettleFloat",
+            "YearsPassedFloat", "TicksToPeriod", "DaysPassedInt"
+        };
+
+        static SKIPAFastTimePatcher()
+        {
+            var harmony = new Harmony("skipa.fasttime.gendate");
+            var genDateType = AccessTools.TypeByName("GenDate");
+            if (genDateType == null) { Log.Error("[SKIPA] GenDate not found."); return; }
+
+            foreach (var m in genDateType.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance))
+            {
+                if (skipMethods.Contains(m.Name)) continue;
+                if (m.IsAbstract || m.IsGenericMethod) continue;
+                if (m.DeclaringType != genDateType) continue;
+                try
+                {
+                    var mi = typeof(SKIPAFastTimePatcher).GetMethod(
+                        nameof(Transpiler), BindingFlags.Static | BindingFlags.NonPublic);
+                    harmony.Patch(m, transpiler: new HarmonyMethod(mi));
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning($"[SKIPA] GenDate.{m.Name}: {ex.Message}");
+                }
+            }
+        }
+
+        static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            var m_DayInt    = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerDayInt));
+            var m_DayLong   = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerDayLong));
+            var m_DayFloat  = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerDayFloat));
+            var m_HourInt   = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerHourInt));
+            var m_HourLong  = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerHourLong));
+            var m_HourFloat = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerHourFloat));
+            var m_TwInt     = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerTwelfthInt));
+            var m_TwLong    = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerTwelfthLong));
+            var m_TwFloat   = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerTwelfthFloat));
+            var m_QInt      = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerQuadrumInt));
+            var m_QLong     = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerQuadrumLong));
+            var m_QFloat    = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerQuadrumFloat));
+            var m_YInt      = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerYearInt));
+            var m_YLong     = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerYearLong));
+            var m_YFloat    = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerYearFloat));
+            var m_DecLong   = AccessTools.Method(typeof(FastTimeConstants), nameof(FastTimeConstants.TicksPerDecadeLong));
+
+            foreach (var ci in instructions)
+            {
+                if (ci.opcode == OpCodes.Ldc_I4 && ci.operand is int iv)
+                {
+                    switch (iv)
+                    {
+                        case 60000:   yield return new CodeInstruction(OpCodes.Call, m_DayInt);  continue;
+                        case 2500:    yield return new CodeInstruction(OpCodes.Call, m_HourInt); continue;
+                        case 300000:  yield return new CodeInstruction(OpCodes.Call, m_TwInt);   continue;
+                        case 900000:  yield return new CodeInstruction(OpCodes.Call, m_QInt);    continue;
+                        case 3600000: yield return new CodeInstruction(OpCodes.Call, m_YInt);    continue;
+                    }
+                }
+                else if (ci.opcode == OpCodes.Ldc_I8 && ci.operand is long lv)
+                {
+                    switch (lv)
+                    {
+                        case 60000L:    yield return new CodeInstruction(OpCodes.Call, m_DayLong);  continue;
+                        case 2500L:     yield return new CodeInstruction(OpCodes.Call, m_HourLong); continue;
+                        case 300000L:   yield return new CodeInstruction(OpCodes.Call, m_TwLong);   continue;
+                        case 900000L:   yield return new CodeInstruction(OpCodes.Call, m_QLong);    continue;
+                        case 3600000L:  yield return new CodeInstruction(OpCodes.Call, m_YLong);    continue;
+                        case 36000000L: yield return new CodeInstruction(OpCodes.Call, m_DecLong);  continue;
+                    }
+                }
+                else if (ci.opcode == OpCodes.Ldc_R4 && ci.operand is float fv)
+                {
+                    if      (Math.Abs(fv - 60000f)   < 0.001f) { yield return new CodeInstruction(OpCodes.Call, m_DayFloat);  continue; }
+                    else if (Math.Abs(fv - 2500f)    < 0.001f) { yield return new CodeInstruction(OpCodes.Call, m_HourFloat); continue; }
+                    else if (Math.Abs(fv - 300000f)  < 0.001f) { yield return new CodeInstruction(OpCodes.Call, m_TwFloat);   continue; }
+                    else if (Math.Abs(fv - 900000f)  < 0.001f) { yield return new CodeInstruction(OpCodes.Call, m_QFloat);    continue; }
+                    else if (Math.Abs(fv - 3600000f) < 0.001f) { yield return new CodeInstruction(OpCodes.Call, m_YFloat);    continue; }
+                }
+                yield return ci;
+            }
+        }
+    }
+
+    // ─────────────────────────────────────────────
     //  TIME SKIP
     // ─────────────────────────────────────────────
     public static class SKIPATimeSkipper
     {
-        // Full simulation — events, aging, seasons, raids, everything
         public static void SkipTicks(int ticks, string label)
         {
             if (Current.Game == null) return;
-
-            TimeSpeed prevSpeed = Find.TickManager.CurTimeSpeed;
+            TimeSpeed prev = Find.TickManager.CurTimeSpeed;
             Find.TickManager.Pause();
-
             int target = Find.TickManager.TicksGame + ticks;
             while (Find.TickManager.TicksGame < target)
                 Find.TickManager.DoSingleTick();
-
-            Find.TickManager.CurTimeSpeed = prevSpeed;
+            Find.TickManager.CurTimeSpeed = prev;
             Messages.Message("SKIPA_SkipDone".Translate(label), MessageTypeDefOf.NeutralEvent);
         }
 
-        // Age-only simulation — only advances biological age of all colonists
         public static void SkipAgeOnly(int ticks, string label)
         {
             if (Current.Game == null) return;
-
             var map = Find.CurrentMap;
             if (map == null) return;
-
-            // Advance the game clock (date shown on screen) without simulating events.
-            // This makes the calendar and year counter update to match the age skip.
             Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + ticks);
-
-            // Advance biological and chronological age of every flesh pawn on the map
             foreach (Pawn pawn in map.mapPawns.AllPawnsSpawned)
             {
                 if (pawn.RaceProps != null && pawn.RaceProps.IsFlesh && pawn.ageTracker != null)
                 {
                     pawn.ageTracker.AgeBiologicalTicks    += ticks;
                     pawn.ageTracker.AgeChronologicalTicks += ticks;
-                    // life stage (child/adult/elder) recalculates automatically on next tick
                 }
             }
-
             Messages.Message("SKIPA_AgeSkipDone".Translate(label), MessageTypeDefOf.NeutralEvent);
         }
     }
@@ -161,115 +347,84 @@ namespace SKIPA
     // ─────────────────────────────────────────────
     public class MainTabWindow_SKIPA : MainTabWindow
     {
-        // Toggle stored here so it persists while the game is open
-        // (resets on game restart which is fine)
         public static bool ageOnlyMode = false;
 
-        public override Vector2 RequestedTabSize => new Vector2(580f, 110f);
+        public override Vector2 RequestedTabSize => new Vector2(620f, 110f);
 
         public override void DoWindowContents(Rect inRect)
         {
-            float btnSize  = 64f;
-            float spacing  = 8f;
-            
+            float btnSize    = 64f;
+            float spacing    = 8f;
+            float totalWidth = 8 * btnSize + 7 * spacing;
+            float startX     = (inRect.width - totalWidth) / 2f;
+            float y          = (inRect.height - btnSize) / 2f;
 
-            // 6 skip buttons + 1 toggle button
-            float totalWidth = 7 * btnSize + 6 * spacing;
-            float startX = (inRect.width - totalWidth) / 2f;
-            float y = (inRect.height - btnSize) / 2f;
+            DrawSkipButton(startX + 0 * (btnSize + spacing), y, btnSize, "1d",        "SKIPA_Skip1DayTip",   () => DoSkip(GenDate.TicksPerDay,       "1 " + "SKIPA_Day".Translate()));
+            DrawSkipButton(startX + 1 * (btnSize + spacing), y, btnSize, "week",      "SKIPA_SkipWeekTip",   () => DoSkip(GenDate.TicksPerDay * 5,   "1 " + "SKIPA_Week".Translate()));
+            DrawSkipButton(startX + 2 * (btnSize + spacing), y, btnSize, "month",     "SKIPA_SkipMonthTip",  () => DoSkip(GenDate.TicksPerDay * 15,  "1 " + "SKIPA_Month".Translate()));
+            DrawSkipButton(startX + 3 * (btnSize + spacing), y, btnSize, "1y",        "SKIPA_Skip1YearTip",  () => DoSkip(GenDate.TicksPerDay * 60,  "1 " + "SKIPA_Year".Translate()));
+            DrawSkipButton(startX + 4 * (btnSize + spacing), y, btnSize, "10y",       "SKIPA_Skip10YearTip", () => DoSkip(GenDate.TicksPerDay * 600, "10 " + "SKIPA_Years".Translate()));
+            DrawSkipButton(startX + 5 * (btnSize + spacing), y, btnSize, "imigrante", "SKIPA_ImmigrantTip",  SpawnImmigrants);
 
-            // ── Skip buttons ──────────────────────
-            DrawSkipButton(startX + 0 * (btnSize + spacing), y, btnSize,
-                "1d",         "SKIPA_Skip1DayTip",
-                () => DoSkip(GenDate.TicksPerDay,       "1 " + "SKIPA_Day".Translate()));
+            DrawToggleButton(startX + 6 * (btnSize + spacing), y, btnSize,
+                "age", ageOnlyMode,
+                "SKIPA_AgeOnlyActive".Translate(), "SKIPA_AgeOnlyInactive".Translate(),
+                new Color(1f, 0.85f, 0.1f), () => ageOnlyMode = !ageOnlyMode);
 
-            DrawSkipButton(startX + 1 * (btnSize + spacing), y, btnSize,
-                "week",       "SKIPA_SkipWeekTip",
-                () => DoSkip(GenDate.TicksPerDay * 5,   "1 " + "SKIPA_Week".Translate()));
-
-            DrawSkipButton(startX + 2 * (btnSize + spacing), y, btnSize,
-                "month",      "SKIPA_SkipMonthTip",
-                () => DoSkip(GenDate.TicksPerDay * 15,  "1 " + "SKIPA_Month".Translate()));
-
-            DrawSkipButton(startX + 3 * (btnSize + spacing), y, btnSize,
-                "1y",         "SKIPA_Skip1YearTip",
-                () => DoSkip(GenDate.TicksPerDay * 60,  "1 " + "SKIPA_Year".Translate()));
-
-            DrawSkipButton(startX + 4 * (btnSize + spacing), y, btnSize,
-                "10y",        "SKIPA_Skip10YearTip",
-                () => DoSkip(GenDate.TicksPerDay * 600, "10 " + "SKIPA_Years".Translate()));
-
-            DrawSkipButton(startX + 5 * (btnSize + spacing), y, btnSize,
-                "imigrante",  "SKIPA_ImmigrantTip",
-                SpawnImmigrants);
-
-            // ── Age-only toggle button ─────────────
-            // Lights up when active
-            float toggleX = startX + 6 * (btnSize + spacing);
-            Rect toggleRect = new Rect(toggleX, y, btnSize, btnSize);
-            Color toggleColor = ageOnlyMode
-                ? new Color(1f, 0.85f, 0.1f)   // yellow = age only active
-                : new Color(0.5f, 0.5f, 0.5f); // grey = full sim
-
-            var ageTex = ContentFinder<Texture2D>.Get("UI/SKIPA/age", false);
-            if (ageTex != null)
-            {
-                if (Widgets.ButtonImage(toggleRect, ageTex, toggleColor, Color.white))
-                    ageOnlyMode = !ageOnlyMode;
-            }
-            else
-            {
-                GUI.color = toggleColor;
-                if (GUI.Button(toggleRect, ageOnlyMode ? "AGE" : "ALL"))
-                    ageOnlyMode = !ageOnlyMode;
-                GUI.color = Color.white;
-            }
-
-            string toggleTip = ageOnlyMode
-                ? "SKIPA_AgeOnlyActive".Translate()
-                : "SKIPA_AgeOnlyInactive".Translate();
-            TooltipHandler.TipRegion(toggleRect, toggleTip);
+            DrawToggleButton(startX + 7 * (btnSize + spacing), y, btnSize,
+                "fasttime", SKIPAMod.Settings.fastTimeEnabled,
+                "SKIPA_FastTimeActive".Translate(SKIPAMod.Settings.fastTimeMultiplier.ToString("0.0")),
+                "SKIPA_FastTimeInactive".Translate(SKIPAMod.Settings.fastTimeMultiplier.ToString("0.0")),
+                new Color(0.3f, 0.8f, 1f),
+                () =>
+                {
+                    SKIPAMod.Settings.fastTimeEnabled = !SKIPAMod.Settings.fastTimeEnabled;
+                    SKIPAMod.Settings.Write();
+                    Messages.Message(
+                        SKIPAMod.Settings.fastTimeEnabled
+                            ? "SKIPA_FastTimeOn".Translate(SKIPAMod.Settings.fastTimeMultiplier.ToString("0.0"))
+                            : "SKIPA_FastTimeOff".Translate(),
+                        MessageTypeDefOf.NeutralEvent);
+                });
         }
 
         private void DoSkip(int ticks, string label)
         {
-            if (ageOnlyMode)
-                SKIPATimeSkipper.SkipAgeOnly(ticks, label);
-            else
-                SKIPATimeSkipper.SkipTicks(ticks, label);
+            if (ageOnlyMode) SKIPATimeSkipper.SkipAgeOnly(ticks, label);
+            else             SKIPATimeSkipper.SkipTicks(ticks, label);
         }
 
-        private void DrawSkipButton(float x, float y, float size,
-            string texName, string tipKey, Action onClick)
+        private void DrawSkipButton(float x, float y, float size, string texName, string tipKey, Action onClick)
         {
-            // texName matches the actual filename without extension
-            // e.g. "1d" looks for Textures/UI/SKIPA/1d.png
             var tex  = ContentFinder<Texture2D>.Get("UI/SKIPA/" + texName, false);
             var rect = new Rect(x, y, size, size);
-
-            if (tex != null)
-            {
-                if (Widgets.ButtonImage(rect, tex, Color.white, GenUI.MouseoverColor))
-                    onClick();
-            }
-            else
-            {
-                if (GUI.Button(rect, texName))
-                    onClick();
-            }
-
+            if (tex != null) { if (Widgets.ButtonImage(rect, tex, Color.white, GenUI.MouseoverColor)) onClick(); }
+            else             { if (GUI.Button(rect, texName)) onClick(); }
             TooltipHandler.TipRegion(rect, tipKey.Translate());
         }
 
-        // ── IMMIGRANTS ─────────────────────────────
+        private void DrawToggleButton(float x, float y, float size, string texName, bool active,
+            string activeTip, string inactiveTip, Color activeColor, Action onClick)
+        {
+            var tex  = ContentFinder<Texture2D>.Get("UI/SKIPA/" + texName, false);
+            var rect = new Rect(x, y, size, size);
+            Color col = active ? activeColor : new Color(0.45f, 0.45f, 0.45f);
+            if (tex != null) { if (Widgets.ButtonImage(rect, tex, col, Color.white)) onClick(); }
+            else
+            {
+                GUI.color = col;
+                if (GUI.Button(rect, texName.ToUpper())) onClick();
+                GUI.color = Color.white;
+            }
+            TooltipHandler.TipRegion(rect, active ? activeTip : inactiveTip);
+        }
+
         private void SpawnImmigrants()
         {
             var map = Find.CurrentMap;
             if (map == null) return;
-
             int count = SKIPAMod.Settings.immigrantCount;
             if (count <= 0) count = 1;
-
             if (count > 500)
             {
                 Find.WindowStack.Add(new Dialog_MessageBox(
@@ -284,47 +439,33 @@ namespace SKIPA
         private void DoSpawnImmigrants(Map map, int count)
         {
             IntVec3 spawnSpot = CellFinder.RandomEdgeCell(map);
-
             for (int i = 0; i < count; i++)
             {
                 XenotypeDef xenotype = PickXenotype(map);
-
                 Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(
-                    kind:                 PawnKindDefOf.Colonist,
-                    faction:              Faction.OfPlayer,
-                    forceGenerateNewPawn: true,
-                    forcedXenotype:       xenotype
-                ));
-
+                    kind: PawnKindDefOf.Colonist, faction: Faction.OfPlayer,
+                    forceGenerateNewPawn: true, forcedXenotype: xenotype));
                 IntVec3 cell = CellFinder.RandomClosewalkCellNear(spawnSpot, map, 8);
                 GenSpawn.Spawn(pawn, cell, map);
             }
-
             Find.LetterStack.ReceiveLetter(
                 "SKIPA_ImmigrantLetterLabel".Translate(count),
                 "SKIPA_ImmigrantLetterText".Translate(count),
                 LetterDefOf.PositiveEvent,
                 new LookTargets(spawnSpot, map));
-
-            Messages.Message(
-                "SKIPA_ImmigrantsArrived".Translate(count),
-                MessageTypeDefOf.PositiveEvent);
+            Messages.Message("SKIPA_ImmigrantsArrived".Translate(count), MessageTypeDefOf.PositiveEvent);
         }
 
         private XenotypeDef PickXenotype(Map map)
         {
-            var settings = SKIPAMod.Settings;
-
-            if (settings.xenotypeMode == "random")
+            var s = SKIPAMod.Settings;
+            if (s.xenotypeMode == "random")
                 return DefDatabase<XenotypeDef>.AllDefsListForReading.RandomElement();
-
-            if (settings.xenotypeMode == "custom" && settings.customXenotypes.Count > 0)
+            if (s.xenotypeMode == "custom" && s.customXenotypes.Count > 0)
             {
-                var def = DefDatabase<XenotypeDef>.GetNamedSilentFail(
-                    settings.customXenotypes.RandomElement());
+                var def = DefDatabase<XenotypeDef>.GetNamedSilentFail(s.customXenotypes.RandomElement());
                 if (def != null) return def;
             }
-
             var colonists = map.mapPawns.FreeColonists;
             if (colonists.Any())
             {
@@ -335,7 +476,6 @@ namespace SKIPA
                     .FirstOrDefault();
                 if (top != null) return top.Key;
             }
-
             return XenotypeDefOf.Baseliner;
         }
     }

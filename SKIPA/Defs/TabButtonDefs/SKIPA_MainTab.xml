@@ -4,13 +4,11 @@
   <MainButtonDef>
     <defName>SKIPA_Tab</defName>
     <label>SKIPA</label>
-    <defaultLabel>SKIPA</defaultLabel>
     <description>Open the SKIPA skip and immigrant tools.</description>
     <order>99</order>
     <tabWindowClass>SKIPA.MainTabWindow_SKIPA</tabWindowClass>
     <iconPath>UI/SKIPA/skip</iconPath>
     <minimized>false</minimized>
-    <canBeShrunk>false</canBeShrunk>
   </MainButtonDef>
 
 </Defs>
