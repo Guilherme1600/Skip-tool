@@ -21,13 +21,29 @@ namespace SKIPA
         public float  fastTimeMultiplier    = 2f;
         public bool   fastTimeEnabled       = false;
 
+        // FastTime scaling toggles
+        public bool   scaleMovement         = true;
+        public bool   scaleAimingReload     = true;
+        public bool   scaleMelee            = true;
+        public bool   scaleWork             = true;
+        public bool   scaleNeeds            = true;
+        public bool   scaleHealth           = true;
+        public bool   scalePlants           = true;
+
         public override void ExposeData()
         {
-            Scribe_Values.Look(ref immigrantCount,       "immigrantCount",     5);
-            Scribe_Values.Look(ref xenotypeMode,         "xenotypeMode",       "colony");
-            Scribe_Values.Look(ref fastTimeMultiplier,   "fastTimeMultiplier", 2f);
-            Scribe_Values.Look(ref fastTimeEnabled,      "fastTimeEnabled",    false);
-            Scribe_Collections.Look(ref customXenotypes, "customXenotypes",    LookMode.Value);
+            Scribe_Values.Look(ref immigrantCount,     "immigrantCount",     5);
+            Scribe_Values.Look(ref xenotypeMode,       "xenotypeMode",       "colony");
+            Scribe_Values.Look(ref fastTimeMultiplier, "fastTimeMultiplier", 2f);
+            Scribe_Values.Look(ref fastTimeEnabled,    "fastTimeEnabled",    false);
+            Scribe_Values.Look(ref scaleMovement,      "scaleMovement",      true);
+            Scribe_Values.Look(ref scaleAimingReload,  "scaleAimingReload",  true);
+            Scribe_Values.Look(ref scaleMelee,         "scaleMelee",         true);
+            Scribe_Values.Look(ref scaleWork,          "scaleWork",          true);
+            Scribe_Values.Look(ref scaleNeeds,         "scaleNeeds",         true);
+            Scribe_Values.Look(ref scaleHealth,        "scaleHealth",        true);
+            Scribe_Values.Look(ref scalePlants,        "scalePlants",        true);
+            Scribe_Collections.Look(ref customXenotypes, "customXenotypes",  LookMode.Value);
             if (customXenotypes == null) customXenotypes = new List<string>();
             base.ExposeData();
         }
@@ -51,11 +67,22 @@ namespace SKIPA
 
         public override string SettingsCategory() => "SKIPA";
 
+        private Vector2 settingsScrollPos;
+
         public override void DoSettingsWindowContents(Rect inRect)
         {
-            var listing = new Listing_Standard();
-            listing.Begin(inRect);
+            // Total estimated height of all content
+            float totalH = 600f + (Settings.xenotypeMode == "custom"
+                ? Mathf.Min(DefDatabase<XenotypeDef>.AllDefsListForReading.Count * 28f, 200f)
+                : 0f);
 
+            Rect viewRect = new Rect(0f, 0f, inRect.width - 20f, totalH);
+            Widgets.BeginScrollView(inRect, ref settingsScrollPos, viewRect);
+
+            var listing = new Listing_Standard();
+            listing.Begin(viewRect);
+
+            // ── Immigrants ─────────────────────────
             listing.Label("SKIPA_ImmigrantCount".Translate());
             listing.Gap(4f);
             if (immigrantCountBuffer == null)
@@ -92,6 +119,7 @@ namespace SKIPA
                 Widgets.EndScrollView();
             }
 
+            // ── Fast Time ──────────────────────────
             listing.Gap(16f);
             listing.GapLine();
             listing.Gap(8f);
@@ -102,9 +130,31 @@ namespace SKIPA
             Settings.fastTimeMultiplier = (float)Math.Round(Settings.fastTimeMultiplier, 1);
             listing.Gap(4f);
             listing.Label("SKIPA_FastTimeNote".Translate());
+
+            // ── Scaling toggles ────────────────────
+            listing.Gap(12f);
+            listing.GapLine();
+            listing.Gap(8f);
+            listing.Label("SKIPA_ScalingToggles".Translate());
+            listing.Gap(6f);
+            listing.CheckboxLabeled("SKIPA_ScaleMovement".Translate(),     ref Settings.scaleMovement,     "SKIPA_ScaleMovementTip".Translate());
+            listing.Gap(2f);
+            listing.CheckboxLabeled("SKIPA_ScaleAimingReload".Translate(), ref Settings.scaleAimingReload, "SKIPA_ScaleAimingReloadTip".Translate());
+            listing.Gap(2f);
+            listing.CheckboxLabeled("SKIPA_ScaleMelee".Translate(),        ref Settings.scaleMelee,        "SKIPA_ScaleMeleeTip".Translate());
+            listing.Gap(2f);
+            listing.CheckboxLabeled("SKIPA_ScaleWork".Translate(),         ref Settings.scaleWork,         "SKIPA_ScaleWorkTip".Translate());
+            listing.Gap(2f);
+            listing.CheckboxLabeled("SKIPA_ScaleNeeds".Translate(),        ref Settings.scaleNeeds,        "SKIPA_ScaleNeedsTip".Translate());
+            listing.Gap(2f);
+            listing.CheckboxLabeled("SKIPA_ScaleHealth".Translate(),       ref Settings.scaleHealth,       "SKIPA_ScaleHealthTip".Translate());
+            listing.Gap(2f);
+            listing.CheckboxLabeled("SKIPA_ScalePlants".Translate(),       ref Settings.scalePlants,       "SKIPA_ScalePlantsTip".Translate());
+
             listing.Gap(12f);
             listing.Label("SKIPA_SettingsNote".Translate());
             listing.End();
+            Widgets.EndScrollView();
             Settings.Write();
         }
     }
@@ -134,10 +184,42 @@ namespace SKIPA
             TryPostfix(typeof(HediffComp_Immunizable),     "get_SeverityChangePerDay", nameof(Postfix_Float_Divide));
 
             // Plants
-            TryPostfix(typeof(Plant), "get_GrowthRate", nameof(Postfix_Float_Multiply));
+            TryPostfix(typeof(Plant), "get_GrowthRate", nameof(Postfix_Float_Multiply_Plants));
 
-            // Work speed — patch the Pawn_SkillRecord.Learn delta and StatWorker
+            // Work speed
             TryPostfix(typeof(StatWorker), "GetValueUnfinalized", nameof(Postfix_WorkStat));
+
+            // Movement — patch directly on Pawn_PathFollower so ALL pawns
+            // (drafted or not, player or AI) move faster in real time
+            TryPostfixByName("Pawn_PathFollower", "get_NextCellCostTotal", nameof(Postfix_MoveCost));
+            TryPostfixByName("Pawn_PathFollower", "get_NextCellCostLeft",  nameof(Postfix_MoveCost));
+
+            // ── Health & hediffs ───────────────────
+            // All SeverityChangePerDay — covers anesthesia, infections, diseases, addictions
+            TryPostfix(typeof(HediffComp_SeverityPerDay),    "get_SeverityChangePerDay",      nameof(Postfix_Float_Multiply));
+            // Immunity gain — faster when FastTime on
+            TryPostfix(typeof(HediffComp_Immunizable),       "get_SeverityChangePerDay",      nameof(Postfix_Float_Multiply));
+            TryPostfix(typeof(HediffComp_Immunizable),       "get_ImmunityChangePerTick",     nameof(Postfix_Float_Multiply));
+            // Bleeding — hemorragia passa mais depressa proporcionalmente
+            TryPostfix(typeof(Hediff_Injury),                "get_BleedRate",                 nameof(Postfix_Float_Multiply));
+            // Tend duration — curativo/anestesia dura proporcionalmente menos ticks
+            TryPostfix(typeof(HediffComp_TendDuration),      "get_TendTicksLeft",             nameof(Postfix_Int_Divide));
+            // Pregnancy — looked up at runtime to avoid compile errors if class missing
+            TryPostfixByName("HediffComp_Pregnant", "get_GestationProgressPerDay", nameof(Postfix_Float_Multiply));
+            TryPostfixByName("Hediff_Pregnant",      "get_GestationProgressPerDay", nameof(Postfix_Float_Multiply));
+            // Drug tolerance/addiction severity
+            TryPostfix(typeof(HediffComp_DrugEffectFactor),  "get_SeverityChangePerDay",      nameof(Postfix_Float_Multiply));
+        }
+
+        static void TryPostfixByName(string typeName, string methodName, string patchName)
+        {
+            try
+            {
+                var type = AccessTools.TypeByName(typeName);
+                if (type == null) return; // silently skip if type doesn't exist
+                TryPostfix(type, methodName, patchName);
+            }
+            catch { }
         }
 
         static void TryPostfix(Type type, string methodName, string patchName)
@@ -160,33 +242,96 @@ namespace SKIPA
         // ── Postfix helpers ───────────────────────
         static void Postfix_Float_Divide(ref float __result)
         {
-            if (SKIPAMod.Settings.fastTimeEnabled)
+            if (SKIPAMod.Settings.fastTimeEnabled && SKIPAMod.Settings.scaleNeeds)
                 __result /= SKIPAMod.Settings.fastTimeMultiplier;
         }
 
         static void Postfix_Float_Multiply(ref float __result)
         {
-            if (SKIPAMod.Settings.fastTimeEnabled)
+            if (SKIPAMod.Settings.fastTimeEnabled && SKIPAMod.Settings.scaleHealth)
                 __result *= SKIPAMod.Settings.fastTimeMultiplier;
+        }
+
+        static void Postfix_Float_Multiply_Plants(ref float __result)
+        {
+            if (SKIPAMod.Settings.fastTimeEnabled && SKIPAMod.Settings.scalePlants)
+                __result *= SKIPAMod.Settings.fastTimeMultiplier;
+        }
+
+        static void Postfix_Int_Divide(ref int __result)
+        {
+            if (SKIPAMod.Settings.fastTimeEnabled)
+                __result = Mathf.Max(1, Mathf.RoundToInt(__result / SKIPAMod.Settings.fastTimeMultiplier));
+        }
+
+        // Movement cost — lower cost = pawn reaches next cell faster = moves faster
+        // This works for ALL pawns regardless of draft state
+        static void Postfix_MoveCost(ref float __result)
+        {
+            if (!SKIPAMod.Settings.fastTimeEnabled) return;
+            if (!SKIPAMod.Settings.scaleMovement) return;
+            __result /= SKIPAMod.Settings.fastTimeMultiplier;
         }
 
         static readonly FieldInfo statField = typeof(StatWorker)
             .GetField("stat", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
 
+        // Stats that are SPEEDS — multiply to go faster
         static readonly HashSet<string> workStats = new HashSet<string>
         {
+            // Work speeds
             "WorkSpeedGlobal", "GeneralLaborSpeed", "ConstructionSpeed",
             "MiningSpeed", "PlantWorkSpeed", "SmoothingSpeed", "CookSpeed",
             "ResearchSpeed", "AnimalGatherSpeed", "SmithingSpeed",
-            "TailorsWorkSpeedFactor", "ButcheryFleshSpeed", "ButcheryMechanoidSpeed"
+            "TailorsWorkSpeedFactor", "ButcheryFleshSpeed", "ButcheryMechanoidSpeed",
+            // Movement speed
+            "MoveSpeed", "GlobalLearningFactor",
+            // Combat speeds (higher = faster/better)
+            "MeleeHitChance", "MeleeWeapon_DamageMultiplier",
+            "ShootingAccuracyPawn", "ShootingAccuracyTurret",
+            // Medical speeds
+            "MedicalTendSpeed", "MedicalTendQuality", "MedicalSurgerySuccessChance",
+            // Animal
+            "TameAnimalChance", "TrainAnimalChance",
+            // Misc
+            "CarryingCapacity", "UnskilledLaborSpeed"
+        };
+
+        // Stats that are DELAYS/COOLDOWNS — divide to go faster
+        static readonly HashSet<string> cooldownStats = new HashSet<string>
+        {
+            "AimingDelayFactor",            // aiming time — lower = faster aim
+            "RangedWeapon_Cooldown",        // reload/cooldown time — lower = faster reload
+            "MeleeWeapon_CooldownMultiplier" // melee swing cooldown — lower = faster attacks
         };
 
         static void Postfix_WorkStat(StatRequest req, ref float __result, StatWorker __instance)
         {
             if (!SKIPAMod.Settings.fastTimeEnabled) return;
             var statDef = statField?.GetValue(__instance) as StatDef;
-            if (statDef != null && workStats.Contains(statDef.defName))
-                __result *= SKIPAMod.Settings.fastTimeMultiplier;
+            if (statDef == null) return;
+            var s = SKIPAMod.Settings;
+            float m = s.fastTimeMultiplier;
+
+            if (workStats.Contains(statDef.defName))
+            {
+                // Movement
+                if (statDef.defName == "MoveSpeed" && !s.scaleMovement) return;
+                // Work
+                bool isWork = statDef.defName != "MoveSpeed";
+                if (isWork && !s.scaleWork) return;
+                __result *= m;
+            }
+            else if (cooldownStats.Contains(statDef.defName))
+            {
+                // Aiming/reload
+                bool isAim = statDef.defName == "AimingDelayFactor" || statDef.defName == "RangedWeapon_Cooldown";
+                if (isAim && !s.scaleAimingReload) return;
+                // Melee
+                bool isMelee = statDef.defName == "MeleeWeapon_CooldownMultiplier";
+                if (isMelee && !s.scaleMelee) return;
+                __result /= m;
+            }
         }
     }
 
